@@ -10,6 +10,21 @@ public class S3StorageService
 
     private static string BucketName = Environment.GetEnvironmentVariable("S3_BUCKET_NAME") ?? "";
 
+    /// <summary>
+    /// Folder inside the bucket that holds this application's files (S3_KEY_PREFIX, e.g. "inv/"), so several
+    /// applications can share one bucket. Empty: bucket root (previous behaviour).
+    /// </summary>
+    private static readonly string KeyPrefix = NormalizePrefix(Environment.GetEnvironmentVariable("S3_KEY_PREFIX"));
+
+    private static string NormalizePrefix(string? prefix)
+    {
+        var trimmed = (prefix ?? "").Trim().Trim('/');
+        return trimmed.Length == 0 ? "" : trimmed + "/";
+    }
+
+    /// <summary>The object key of a stored file: the configured folder plus its file name.</summary>
+    private static string Key(string fileName) => KeyPrefix + fileName;
+
     private static AmazonS3Client GetClient()
     {
         var awsAccessKey = Environment.GetEnvironmentVariable("S3_ACCESS_KEY");
@@ -45,7 +60,7 @@ public class S3StorageService
             var uploadRequest = new PutObjectRequest
             {
                 BucketName = BucketName,
-                Key = fileName,
+                Key = Key(fileName),
                 InputStream = fileStream,
                 ContentType = "application/octet-stream", // Change if needed
             };
@@ -81,7 +96,7 @@ public class S3StorageService
             var deleteRequest = new DeleteObjectRequest
             {
                 BucketName = BucketName,
-                Key = fileName
+                Key = Key(fileName)
             };
             var response = s3Client.DeleteObjectAsync(deleteRequest).Result;
         }
@@ -109,7 +124,7 @@ public class S3StorageService
             var getRequest = new GetObjectRequest
             {
                 BucketName = BucketName,
-                Key = filename
+                Key = Key(filename)
             };
             using var response = s3Client.GetObjectAsync(getRequest).Result;
             using var responseStream = response.ResponseStream;
@@ -142,7 +157,7 @@ public class S3StorageService
             var request = new GetObjectMetadataRequest
             {
                 BucketName = BucketName,
-                Key = fileName
+                Key = Key(fileName)
             };
             s3Client.GetObjectMetadataAsync(request).Wait();
             return true;
@@ -173,7 +188,7 @@ public class S3StorageService
                 {
                     BucketName = BucketName,
                     ContinuationToken = continuationToken,
-                    Prefix = prefix,
+                    Prefix = Key(prefix),
                 };
 
                 var response = s3Client.ListObjectsV2Async(listRequest).Result;
@@ -212,13 +227,13 @@ public class S3StorageService
                 {
                     BucketName = BucketName,
                     ContinuationToken = continuationToken,
-                    Prefix = prefix,
+                    Prefix = Key(prefix),
                 };
 
                 var response = s3Client.ListObjectsV2Async(listRequest).Result;
                 foreach (var s3Object in response.S3Objects)
                 {
-                    if (!existingFiles.Contains(s3Object.Key))
+                    if (!existingFiles.Contains(s3Object.Key.Substring(KeyPrefix.Length)))
                     {
                         filesToDelete.Add(s3Object.Key);
                         Console.WriteLine($"File to delete: {s3Object.Key}"); // Debugging output
